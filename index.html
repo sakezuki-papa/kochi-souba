@@ -7,7 +7,7 @@
 <title>高知 不動産相場・査定</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=20261106a">
+<link rel="stylesheet" href="style.css?v=20261120a">
 </head>
 <body>
 <header class="noprint">
@@ -29,6 +29,8 @@
           <button data-t="L" class="on">土地 坪単価</button>
           <button data-t="H">戸建 価格</button>
           <button data-t="M">マンション 坪単価</button>
+          <button data-t="A">農地 ㎡単価</button>
+          <button data-t="F">山林 ㎡単価</button>
         </div>
         <div class="seg" id="periodSeg">
           <button data-p="2" class="on">直近2年</button>
@@ -67,6 +69,7 @@
         <div class="seg kind" id="kindSeg">
           <button type="button" data-k="house" class="on">土地・戸建</button>
           <button type="button" data-k="mansion">マンション</button>
+          <button type="button" data-k="farm">農地・山林</button>
         </div>
         <label class="f">所在地（番地まで入れると精度が上がります）
           <input name="addr" required placeholder="例：高知市桟橋通3丁目">
@@ -137,6 +140,22 @@
           </fieldset>
         </div>
 
+        <div class="only-farm">
+          <fieldset><legend>農地・山林</legend>
+            <label class="f">地目
+              <select name="jimoku">
+                <option value="A">農地（田・畑）</option>
+                <option value="F">山林</option>
+              </select>
+            </label>
+            <label class="f">面積
+              <span class="unitIn"><input name="fArea" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="1000"><select name="fUnit" aria-label="単位"><option value="m2">㎡</option><option value="tsubo">坪</option><option value="tan">反（10a）</option></select></span>
+              <span class="sub" id="fConv"></span>
+            </label>
+            <p class="sub">農地・山林の取引事例（国交省、2021年〜）から試算します。宅地への転用を前提にした価格ではありません。</p>
+          </fieldset>
+        </div>
+
         <div class="formBtns">
           <button class="btn" type="submit">査定する</button>
           <button class="btn ghost" type="button" id="sample">入力例</button>
@@ -180,11 +199,11 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
-<script src="data.js?v=20261106a"></script>
-<script src="landprice.js?v=20261106a"></script>
-<script src="hazard.js?v=20261106a" onerror="window.HAZARD={}"></script>
-<script src="basemap.js?v=20261106a"></script>
-<script src="app.js?v=20261106a"></script>
-<script src="records.js?v=20261106a"></script>
+<script src="data.js?v=20261120a"></script>
+<script src="landprice.js?v=20261120a"></script>
+<script src="hazard.js?v=20261120a" onerror="window.HAZARD={}"></script>
+<script src="basemap.js?v=20261120a"></script>
+<script src="app.js?v=20261120a"></script>
+<script src="records.js?v=20261120a"></script>
 </body>
 </html>

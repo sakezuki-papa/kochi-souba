@@ -14,7 +14,7 @@
     list.unshift({
       id: Date.now().toString(36), date: at.toISOString().slice(0, 10), addr: p.title.replace(/^高知県/, ''), lat: p.lat, lng: p.lng,
       kind: res.kind, est: res.raw ?? res.final, low: res.low, high: res.high,
-      spec: res.kind === 'mansion' ? `${input.area}㎡・${input.built}年築` : `土地${input.land}㎡${input.floor > 0 ? `・延床${input.floor}㎡・${input.built}年築` : ''}`,
+      spec: res.kind === 'farm' ? `${JIMOKU[res.jimoku]}${input.area}㎡` : res.kind === 'mansion' ? `${input.area}㎡・${input.built}年築` : `土地${input.land}㎡${input.floor > 0 ? `・延床${input.floor}㎡・${input.built}年築` : ''}`,
       sold: null, soldMonth: '',
     });
     save(list);
@@ -28,7 +28,7 @@
   };
   window.recordCorrection = kind => {
     const list = load();
-    const group = k => k === 'mansion' ? 'mansion' : 'house';
+    const group = k => k === 'mansion' || k === 'farm' ? k : 'house'; // 農地・山林は宅地と値付けが違うので別集計
     let s = stats(list.filter(r => group(r.kind) === group(kind)));
     if (s.n < MIN_N) s = stats(list);
     if (s.n < MIN_N || !Number.isFinite(s.factor)) return s.n ? { n: s.n, factor: s.factor, on: false } : null;
@@ -47,7 +47,7 @@
       </div>
       ${s.n >= MIN_N
         ? `<label class="chk"><input type="checkbox" id="corrOn" ${on ? 'checked' : ''}> 査定額を自社の成約実績で補正する（成約価格が査定額の中央値で ${pct(s.factor - 1)}）</label>
-           <div class="sub">土地・戸建とマンションは別々に集計し、片方が${MIN_N}件未満のときは全体の値を使います。</div>`
+           <div class="sub">土地・戸建、マンション、農地・山林は別々に集計し、片方が${MIN_N}件未満のときは全体の値を使います。</div>`
         : `<div class="sub">成約価格が${MIN_N}件以上入ると、査定額を自社の実績で補正できるようになります（あと${MIN_N - s.n}件）。</div>`}`;
     const corr = $('#corrOn');
     if (corr) corr.onchange = () => store.set(CORR, corr.checked);

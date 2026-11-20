@@ -81,9 +81,10 @@ label.f .unitIn select{margin-top:0;width:auto;flex:none;padding:9px 4px}
 .chk input{width:18px;height:18px}
 fieldset{border:1px solid var(--line);border-radius:8px;margin:14px 0 0;padding:4px 12px 12px}
 legend{font-size:12px;color:var(--ink2);padding:0 4px}
-.only-mansion{display:none}
-.is-mansion .only-mansion{display:block}
-.is-mansion .only-house{display:none}
+.only-mansion,.only-farm{display:none}
+.is-mansion .only-mansion,.is-farm .only-farm{display:block}
+.is-mansion .only-house,.is-farm .only-house{display:none}
+#fConv{display:block;min-height:1.2em;margin-top:2px}
 .formBtns{margin-top:16px;display:flex;gap:8px;flex-wrap:wrap}
 .result .price{font-size:36px;font-weight:700;margin:4px 0}
 .result .range{color:var(--ink2)}
