@@ -521,22 +521,25 @@ function appraise(input, p) {
   let lowR = Math.min(0.95, Math.max(0.8, q1 / plain)), highR = Math.max(1.05, Math.min(1.2, q3 / plain));
   if (rural && !(hasRosen || hasKotei)) { lowR = sparse ? 0.4 : 0.6; highR = sparse ? 1.35 : 1.3; }
   else if (rural) { lowR = Math.min(lowR, 0.75); highR = Math.max(highR, 1.25); }
-  // 高知市以外の市：2022年以降の取引での検証（scripts/backtest.js）で、実際の価格の中間50%が入った幅に合わせる
+  // 市部：2022年以降の取引での検証（scripts/backtest.js）で、実際の価格の中間50%が入った幅に合わせる
   let cityWide = false;
-  if (otherCity) {
-    const age = hasBld ? LATEST_Q - input.built : null;
-    const r = !hasBld ? (hasRosen || hasKotei ? [0.75, 1.25] : sparse ? [0.3, 1.25] : [0.6, 1.25])
-      : age < 20 ? null // 築20年未満は従来の幅で足りている
-      : sparse ? [0.5, 1.7] : age < 40 ? [0.65, 1.25] : [0.55, 1.4];
+  if (!rural) {
+    const age = hasBld ? LATEST_Q - input.built : null, pub = hasRosen || hasKotei;
+    const r = hasBld && age < 20 ? null // 築20年未満は従来の幅で足りている
+      : !hasBld && pub ? (otherCity ? [0.75, 1.25] : [0.8, 1.2]) // 検証データがない目安
+      : sparse ? (hasBld ? [0.5, 1.7] : [0.3, 1.25]) // 高知市は事例まばらの取引がほぼないので、高知市以外の市の値を使う
+      : otherCity ? (!hasBld ? [0.6, 1.25] : age < 40 ? [0.65, 1.25] : [0.55, 1.4])
+      : !hasBld ? [0.7, 1.2] : age < 40 ? [0.78, 1.25] : [0.6, 1.25];
     if (r) { lowR = Math.min(lowR, r[0]); highR = Math.max(highR, r[1]); cityWide = true; }
   }
   if (mix) why.push(mix);
   if (rural) why.push(`郡部のため、想定レンジは過去の取引で検証した誤差の幅（実際の価格の半分がこの範囲に入る幅）に合わせて広めにしています。`);
   if (cityWide) {
     why.push(!hasBld && (hasRosen || hasKotei)
-      ? '高知市以外の市は取引ごとの価格のばらつきが大きいため、想定レンジを広めにしています（路線価・固定資産税評価額を使った場合の幅は検証データがなく、目安です）。'
-      : '高知市以外の市のため、想定レンジは過去の取引で検証した誤差の幅（実際の価格の半分がこの範囲に入る幅）に合わせて広めにしています。');
-    warns.push(`高知市以外の市は取引ごとの価格のばらつきが大きく、この試算の誤差は高知市より大きくなります（過去取引での検証：誤差の中央値 ${hasBld ? '戸建 約31%、高知市は約20%' : '土地 約42%、高知市は約27%'}）。`);
+      ? '想定レンジは、取引ごとの価格のばらつきを考えて決めています（路線価・固定資産税評価額を使った場合の幅は検証データがなく、目安です）。'
+      : '想定レンジは、過去の取引で検証した誤差の幅（実際の価格の約半分がこの範囲に入る幅）に合わせています。');
+    if (otherCity) warns.push(`高知市以外の市は取引ごとの価格のばらつきが大きく、この試算の誤差は高知市より大きくなります（過去取引での検証：誤差の中央値 ${hasBld ? '戸建 約31%、高知市は約20%' : '土地 約42%、高知市は約27%'}）。`);
+    else if (hasBld && LATEST_Q - input.built >= 40) warns.push('築40年以上の戸建は、建物の状態や解体費で価格が大きく変わります（過去取引での検証：高知市の誤差の中央値 約40%）。');
   }
   if (input.noRebuild) warns.push('再建築不可は買い手が限られ、金融機関の融資もつきにくいため、価格の振れが大きくなります。');
   if (!input.hz) warns.push('ハザード情報を取得できなかったため、ハザードは反映していません。');
