@@ -38,13 +38,13 @@ function metric(r) {
   if (r.t === 'L') return r.area >= 30 && r.area <= 2000 ? r.price / r.area * TSUBO : NaN;
   if (r.t === 'H') return r.price;
   if (r.t === 'M') return r.area >= 15 ? r.price / r.area * TSUBO : NaN;
-  if (r.t === 'A' || r.t === 'F') return r.area >= 30 ? r.price / r.area : NaN; // 農地・山林は円/㎡
+  if (r.t === 'A') return r.area >= 30 ? r.price / r.area : NaN; // 農地は円/㎡
 }
-const isRural = t => t === 'A' || t === 'F';
+const isRural = t => t === 'A';
 const yenM2 = v => Number.isFinite(v) ? (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(v >= 10 ? 0 : 1)) + '円/㎡' : '—';
 const fmtMetric = (t, v) => t === 'H' ? man(v) : isRural(t) ? yenM2(v) : manT(v);
-const METRIC_NAME = { L: '土地の坪単価', H: '戸建の取引価格', M: 'マンションの坪単価', A: '農地の㎡単価', F: '山林の㎡単価' };
-// 農地・山林は「10a（1反＝1,000㎡）あたり」でも示す（現場でよく使う単位）
+const METRIC_NAME = { L: '土地の坪単価', H: '戸建の取引価格', M: 'マンションの坪単価', A: '農地の㎡単価' };
+// 農地は「10a（1反＝1,000㎡）あたり」でも示す（現場でよく使う単位）
 const perTan = v => Number.isFinite(v) ? (v * 1000 / 1e4).toFixed(v * 1000 >= 1e5 ? 0 : 1) + '万円/10a' : '—';
 
 $('#srcNote').innerHTML = `出典：${esc(D.source)}<br>データ作成日 ${esc(D.built_at)}・地区の位置は代表点`;
@@ -183,28 +183,30 @@ function showDetail(g) {
     <h3>直近の取引</h3>
     <table><thead><tr><th>時期</th>${g.dist ? '' : '<th>地区</th>'}<th class="n">価格</th><th class="n">面積</th>${state.t === 'L' ? '<th class="n">坪単価</th>' : isRural(state.t) ? '<th class="n">㎡単価</th>' : '<th class="n">築年</th>'}</tr></thead>
     <tbody>${recent.map(r => `<tr><td>${qLabel(r.q)}</td>${g.dist ? '' : `<td>${esc(r.dist)}</td>`}<td class="n">${man(r.price)}</td><td class="n">${Math.round(r.area).toLocaleString()}㎡</td>${state.t === 'L' ? `<td class="n">${manT(metric(r))}</td>` : isRural(state.t) ? `<td class="n">${yenM2(metric(r))}</td>` : `<td class="n">${r.built || '—'}</td>`}</tr>`).join('')}</tbody></table>
-    ${isRural(state.t) ? '<div class="sub" style="margin-top:6px">山林の取引には立木（木の価値）が含まれる場合があります。5,000㎡以上の取引は面積が公表されないため集計から外しています。</div>' : ''}
-    ${g.dist ? `<div style="margin-top:14px"><button class="btn ghost" id="toAp">この地区で${state.t === 'M' ? 'マンションを' : isRural(state.t) ? '農地・山林を' : ''}査定する</button></div>` : ''}`;
+    ${isRural(state.t) ? '<div class="sub" style="margin-top:6px">5,000㎡以上の取引は面積が公表されないため集計から外しています。</div>' : ''}
+    ${g.dist ? `<div style="margin-top:14px"><button class="btn ghost" id="toAp">この地区で${state.t === 'M' ? 'マンションを' : isRural(state.t) ? '農地を' : ''}査定する</button></div>` : ''}`;
   $('#back').onclick = e => { e.preventDefault(); state.selected = null; showRanking(); };
   const ap = $('#toAp');
-  if (ap) ap.onclick = () => goAppraise({ addr: g.city.replace(/^.+?郡/, '') + g.dist, kind: state.t === 'M' ? 'mansion' : isRural(state.t) ? 'farm' : 'house', jimoku: state.t === 'F' ? 'F' : 'A', place: { lat: g.lat, lng: g.lng } });
+  if (ap) ap.onclick = () => goAppraise({ addr: g.city.replace(/^.+?郡/, '') + g.dist, kind: state.t === 'M' ? 'mansion' : isRural(state.t) ? 'farm' : 'house', place: { lat: g.lat, lng: g.lng } });
 }
 
 // 査定画面へ移る（地図で選んだ地点なら座標も渡す）
-function goAppraise({ addr, kind, lat, lng, jimoku, place }) {
+function goAppraise({ addr, kind, lat, lng, place }) {
   const f = $('#apForm');
   chosen = place ? { addr, p: { ...place, title: '高知県' + addr, note: '' } } : null; // 地図の円から来たときは、その地区の代表点を使う
   f.addr.value = addr; f.pickedAddr.value = lat ? addr : ''; f.lat.value = lat ?? ''; f.lng.value = lng ?? '';
   $('#pickedNote').textContent = lat ? '地図で選んだ地点で査定します（住所を書き換えると、住所で検索し直します）' : '';
   $('#apErr').textContent = ''; $('#apChoice').innerHTML = '';
   setKind(kind || 'house');
-  if (jimoku) f.jimoku.value = jimoku;
   document.querySelector('[data-view=appraisal]').click();
   window.scrollTo(0, 0);
   setTimeout(() => (kind === 'mansion' ? f.mArea : kind === 'farm' ? f.fArea : f.land).focus({ preventScroll: true }), 100);
 }
 
-// 地図をタップ → その場所の住所を調べて査定へ
+// 地図をタップ → その場所の住所を調べて査定へ。市町村は住所検索が返すコードで決める（表記は取引データに合わせる）
+const MUNI_CODE = { 39201: '高知市', 39202: '室戸市', 39203: '安芸市', 39204: '南国市', 39205: '土佐市', 39206: '須崎市', 39208: '宿毛市', 39209: '土佐清水市', 39210: '四万十市', 39211: '香南市', 39212: '香美市',
+  39301: '東洋町', 39302: '奈半利町', 39303: '田野町', 39304: '安田町', 39305: '北川村', 39306: '馬路村', 39307: '芸西村', 39341: '本山町', 39344: '大豊町', 39363: '土佐町', 39364: '大川村', 39386: 'いの町', 39387: '仁淀川町',
+  39401: '中土佐町', 39402: '佐川町', 39403: '越知町', 39405: '檮原町', 39410: '日高村', 39411: '津野町', 39412: '四万十町', 39424: '大月町', 39427: '三原村', 39428: '黒潮町' };
 const pickPopup = L.popup({ maxWidth: 240 });
 map.on('click', async e => {
   const { lat, lng } = e.latlng;
@@ -212,14 +214,14 @@ map.on('click', async e => {
   let addr = '';
   try {
     const r = await fetch(`https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress?lat=${lat}&lon=${lng}`).then(r => r.json());
-    const near = ROWS.reduce((b, r) => { const d = distKm(lat, lng, r.lat, r.lng); return d < b.d ? { d, r } : b; }, { d: Infinity }).r;
-    if (r.results && near) addr = near.city.replace(/^.+?郡/, '') + (r.results.lv01Nm || '');
+    const city = MUNI_CODE[Number(r.results?.muniCd)], town = r.results?.lv01Nm || '';
+    if (city) addr = city + (/^[-－−―]$/.test(town) ? '' : town); // 町名がない場所は「−」が返る
   } catch { }
   if (!addr) { pickPopup.setContent('<div class="pick">この場所の住所を取得できませんでした（高知県外や海上の可能性があります）。</div>'); return; }
   pickPopup.setContent(`<div class="pick"><b>${esc(addr)}</b>
     <button class="btn" data-k="house">ここで土地・戸建を査定</button>
     <button class="btn ghost" data-k="mansion">ここでマンションを査定</button>
-    <button class="btn ghost" data-k="farm">ここで農地・山林を査定</button></div>`);
+    <button class="btn ghost" data-k="farm">ここで農地を査定</button></div>`);
   pickPopup.getElement()?.querySelectorAll('button').forEach(b => b.onclick = () => { map.closePopup(); goAppraise({ addr, kind: b.dataset.k, lat, lng }); });
 });
 
@@ -292,7 +294,7 @@ const normAddr = s => s.normalize('NFKC').replace(/\s/g, '').replace(/^高知県
   .replace(/(\d)(番地の?|番|号)/g, '$1-').replace(/(\d)の(?=\d)/g, '$1-').replace(/-+/g, '-').replace(/-$/, '');
 const PLACES = new Map(); // 取引データにある地区（住所検索で見つからないときの候補に使う）
 for (const r of ROWS) { const city = normAddr(r.city), k = city + normAddr(r.dist); if (r.dist && !PLACES.has(k)) PLACES.set(k, { city, dist: normAddr(r.dist), lat: r.lat, lng: r.lng }); }
-const MUNIS = [...new Set([...PLACES.values()].map(x => x.city))];
+const MUNIS = Object.values(MUNI_CODE).map(normAddr);
 
 // 確かなら { p }、迷うなら { choices } を返す
 async function geocode(addr) {
@@ -587,16 +589,15 @@ function appraiseMansion(input, p) {
     unit, why, warns, mComps: comps.sort((a, b) => b.w - a.w), hz: input.hz, landComps: [], houseComps: [] };
 }
 
-// ---------- 農地・山林の査定 ----------
-// 郡部では宅地の取引より農地・山林の取引の方が多い。近くの同じ地目の取引の㎡単価から試算する。
-const JIMOKU = { A: '農地', F: '山林' };
+// ---------- 農地の査定 ----------
+// 近くの農地の取引の㎡単価から試算する。
 function inDist(title, r) { // 査定地点の住所に、事例の地区名（大字）が含まれるか
   const t = title.replace(/\s/g, ''), key = r.city.replace(/^.+?郡/, '') + r.dist.replace(/[甲乙丙丁]$/, '');
   return !!r.dist && t.includes(key);
 }
 function appraiseFarm(input, p) {
-  const why = [], warns = [], name = JIMOKU[input.jimoku];
-  const pool = ROWS.filter(r => r.t === input.jimoku && r.area >= 30);
+  const why = [], warns = [], name = '農地';
+  const pool = ROWS.filter(r => r.t === 'A' && r.area >= 30);
   let { comps, R } = findComps(pool, p, 12);
   if (!comps.length) throw new Error(`周辺に${name}の取引事例が見つかりませんでした。`);
   comps.forEach(x => {
@@ -616,17 +617,12 @@ function appraiseFarm(input, p) {
   let final = unit * input.area;
   why.push(`査定額 = ${yenM2(unit)} × ${input.area.toLocaleString()}㎡（${(input.area / 1000).toFixed(2)}反）= <b>${man(final)}</b>。`);
   if (comps.length < 6 || R >= 10) warns.push(`近くの${name}の取引が少ないため、半径${R}kmまで広げています。精度は低めです。`);
-  if (input.jimoku === 'A') {
-    warns.push('農地の売買には農業委員会の許可が必要です（耕作目的は農地法3条、転用目的は5条）。耕作目的では買い手が農業者に限られます。農業振興地域の農用地区域内は、原則として転用できません。');
-  } else {
-    warns.push('山林の取引価格には立木（木の価値）が含まれる場合があります。樹種・林齢・搬出道の有無で価格は大きく変わります。境界が不明確な山林が多いので、境界確認の有無も価格に影響します。');
-    warns.push('山林を取得した人は、取得後90日以内に市町村へ届出が必要です（森林法）。');
-  }
+  warns.push('農地の売買には農業委員会の許可が必要です（耕作目的は農地法3条、転用目的は5条）。耕作目的では買い手が農業者に限られます。農業振興地域の農用地区域内は、原則として転用できません。');
   warns.push('5,000㎡以上の取引は面積が公表されないため、事例から外しています。広い土地ほど、事例より㎡単価が安くなる可能性があります。');
   const r1 = v => Math.max(1e4, Math.round(v / 1e4) * 1e4);
   final = r1(final);
   const lowR = Math.min(0.9, Math.max(0.6, q1 / med)), highR = Math.max(1.1, Math.min(1.6, q3 / med));
-  return { kind: 'farm', jimoku: input.jimoku, final, low: r1(final * lowR), high: r1(final * highR), unit, why, warns,
+  return { kind: 'farm', final, low: r1(final * lowR), high: r1(final * highR), unit, why, warns,
     fComps: comps.sort((a, b) => b.w - a.w), hz: input.hz, landComps: [], houseComps: [] };
 }
 
@@ -636,7 +632,7 @@ function applyCorrection(res) {
   const c = window.recordCorrection?.(res.kind);
   if (!c) return res;
   if (c.on) {
-    const u = res.kind === 'farm' ? 1e4 : 1e5; // 農地・山林は金額が小さいので1万円単位
+    const u = res.kind === 'farm' ? 1e4 : 1e5; // 農地は金額が小さいので1万円単位
     res.final = Math.round(res.final * c.factor / u) * u;
     res.low = Math.round(res.low * c.factor / u) * u; res.high = Math.round(res.high * c.factor / u) * u;
     res.why.push(`自社の成約実績${c.n}件では、成約価格が査定額に対して中央値で <span class="adj">${pct(c.factor - 1)}</span> だったため、その分を補正した（補正前 ${man(res.raw)}）。`);
@@ -647,7 +643,7 @@ function applyCorrection(res) {
 }
 
 // ---------- 結果の表示 ----------
-const KIND_NAME = { house: '土地・戸建', land: '土地', mansion: 'マンション', farm: '農地・山林' };
+const KIND_NAME = { house: '土地・戸建', land: '土地', mansion: 'マンション', farm: '農地' };
 function hazardHtml(hz) {
   return hz ? `<h3>この地点のハザード（国土地理院 ハザードマップポータル）</h3>
     <dl class="kv"><dt>津波浸水想定</dt><dd>${DEPTH_LABEL[hz.t]}</dd><dt>洪水浸水想定（想定最大規模）</dt><dd>${DEPTH_LABEL_F[hz.f]}</dd><dt>土砂災害</dt><dd>${['区域外', '警戒区域', '特別警戒区域'][hz.s]}</dd></dl>
@@ -659,8 +655,8 @@ function showResult(res, p, input) {
   const isM = res.kind === 'mansion', isF = res.kind === 'farm';
   const split = isF
     ? `<div><span>㎡単価</span><b>${yenM2(res.unit)}</b><span>${perTan(res.unit)}</span></div>
-       <div><span>面積</span><b>${input.area.toLocaleString()}㎡</b><span>${JIMOKU[res.jimoku]}・${(input.area / TSUBO).toFixed(0)}坪</span></div>
-       <div><span>比べた取引</span><b>${res.fComps.length}件</b><span>周辺の${JIMOKU[res.jimoku]}</span></div>`
+       <div><span>面積</span><b>${input.area.toLocaleString()}㎡</b><span>農地・${(input.area / TSUBO).toFixed(0)}坪</span></div>
+       <div><span>比べた取引</span><b>${res.fComps.length}件</b><span>周辺の農地</span></div>`
     : isM
     ? `<div><span>㎡単価</span><b>${(res.unit / 1e4).toFixed(1)}万円</b><span>坪 ${manT(res.unit * TSUBO)}</span></div>
        <div><span>専有面積</span><b>${input.area}㎡</b><span>${input.built}年築</span></div>
@@ -669,7 +665,7 @@ function showResult(res, p, input) {
        <div><span>建物</span><b>${res.hasBld ? man(res.bldVal) : '—'}</b><span>${res.hasBld ? '原価法' : '土地のみ'}</span></div>
        <div><span>周辺の取引事例</span><b>${res.market != null ? man(res.market) : '—'}</b><span>${res.houseComps.length}件で比較</span></div>`;
   const comps = isF
-    ? `<h3>比べた${JIMOKU[res.jimoku]}の取引事例（重視した順・上位15件）</h3>
+    ? `<h3>比べた農地の取引事例（重視した順・上位15件）</h3>
        <div class="tableScroll"><table><thead><tr><th>地区</th><th>時期</th><th class="n">面積</th><th class="n">総額</th><th class="n">㎡単価</th><th class="n">距離</th></tr></thead>
        <tbody>${res.fComps.slice(0, 15).map(x => `<tr><td>${esc(x.r.dist)}${x.same ? ' ★' : ''}</td><td>${qLabel(x.r.q)}</td><td class="n">${Math.round(x.r.area).toLocaleString()}㎡</td><td class="n">${man(x.r.price)}</td><td class="n">${yenM2(x.unit)}</td><td class="n">${x.d.toFixed(1)}km</td></tr>`).join('')}</tbody></table></div>
        <div class="sub">★ 同じ大字の事例</div>`
@@ -725,7 +721,7 @@ function printReport(customer) {
   const isM = res.kind === 'mansion', isF = res.kind === 'farm';
   const strip = s => String(s).replace(/<[^>]+>/g, '');
   const rows = isF
-    ? [['種別', JIMOKU[res.jimoku]], ['面積', `${input.area.toLocaleString()}㎡（${(input.area / TSUBO).toFixed(0)}坪・${(input.area / 1000).toFixed(2)}反）`], ['㎡単価', `${yenM2(res.unit)}（${perTan(res.unit)}）`]]
+    ? [['種別', '農地'], ['面積', `${input.area.toLocaleString()}㎡（${(input.area / TSUBO).toFixed(0)}坪・${(input.area / 1000).toFixed(2)}反）`], ['㎡単価', `${yenM2(res.unit)}（${perTan(res.unit)}）`]]
     : isM
     ? [['種別', 'マンション'], ['専有面積', `${input.area}㎡（${(input.area / TSUBO).toFixed(1)}坪）`], ['建築年', `${input.built}年（築${Math.floor(LATEST_Q) - input.built}年）`], ['間取り', input.madori || '—']]
     : [['種別', res.hasBld ? '土地・建物' : '土地'], ['土地面積', `${input.land}㎡（${(input.land / TSUBO).toFixed(1)}坪）`],
@@ -789,7 +785,7 @@ $('#apForm').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, num = v => v === '' ? NaN : Number(v);
   const kind = f.dataset.kind;
-  const input = kind === 'farm' ? { addr: f.addr.value.trim(), jimoku: f.jimoku.value, area: farmM2(f) }
+  const input = kind === 'farm' ? { addr: f.addr.value.trim(), area: farmM2(f) }
     : kind === 'mansion'
     ? { addr: f.addr.value.trim(), area: num(f.mArea.value), built: num(f.mBuilt.value), madori: f.madori.value.trim(), reform: f.mReform.checked }
     : {
@@ -829,7 +825,7 @@ $('#apForm').addEventListener('submit', async e => {
 $('#sample').onclick = () => {
   const f = $('#apForm');
   f.lat.value = ''; f.pickedAddr.value = ''; $('#pickedNote').textContent = ''; $('#apChoice').innerHTML = '';
-  if (f.dataset.kind === 'farm') { f.addr.value = '仁淀川町森'; f.jimoku.value = 'A'; f.fArea.value = 1; f.fUnit.value = 'tan'; showFarmConv(); }
+  if (f.dataset.kind === 'farm') { f.addr.value = '仁淀川町森'; f.fArea.value = 1; f.fUnit.value = 'tan'; showFarmConv(); }
   else if (f.dataset.kind === 'mansion') { f.addr.value = '高知市本町'; f.mArea.value = 75; f.mBuilt.value = 2008; f.madori.value = '3LDK'; }
   else { f.addr.value = '高知市朝倉丙'; f.land.value = 165; f.landUnit.value = 'm2'; f.road.value = 4; f.floor.value = 105; f.built.value = 2008; f.st.value = 'W'; showLandConv(); }
 };
