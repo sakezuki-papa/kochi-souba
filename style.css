@@ -100,6 +100,8 @@ ol.why li{margin-bottom:6px}
 .warn{background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:10px 12px;font-size:13px;margin-top:12px}
 .ok{background:#e9f6ee;color:#1f6b3a;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:12px}
 .err{color:#b00020;margin-top:10px}
+#apChoice:not(:empty){background:var(--warn-bg);border-radius:8px;padding:12px;font-size:13px;margin-top:12px;line-height:1.7}
+.choiceBtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 #apMap{height:260px;border-radius:8px;margin-top:12px}
 .empty{color:var(--muted);padding:40px 0;text-align:center;line-height:1.8}
 .stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}

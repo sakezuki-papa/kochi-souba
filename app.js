@@ -187,14 +187,16 @@ function showDetail(g) {
     ${g.dist ? `<div style="margin-top:14px"><button class="btn ghost" id="toAp">この地区で${state.t === 'M' ? 'マンションを' : isRural(state.t) ? '農地・山林を' : ''}査定する</button></div>` : ''}`;
   $('#back').onclick = e => { e.preventDefault(); state.selected = null; showRanking(); };
   const ap = $('#toAp');
-  if (ap) ap.onclick = () => goAppraise({ addr: g.city.replace(/^.+?郡/, '') + g.dist, kind: state.t === 'M' ? 'mansion' : isRural(state.t) ? 'farm' : 'house', jimoku: state.t === 'F' ? 'F' : 'A' });
+  if (ap) ap.onclick = () => goAppraise({ addr: g.city.replace(/^.+?郡/, '') + g.dist, kind: state.t === 'M' ? 'mansion' : isRural(state.t) ? 'farm' : 'house', jimoku: state.t === 'F' ? 'F' : 'A', place: { lat: g.lat, lng: g.lng } });
 }
 
 // 査定画面へ移る（地図で選んだ地点なら座標も渡す）
-function goAppraise({ addr, kind, lat, lng, jimoku }) {
+function goAppraise({ addr, kind, lat, lng, jimoku, place }) {
   const f = $('#apForm');
+  chosen = place ? { addr, p: { ...place, title: '高知県' + addr, note: '' } } : null; // 地図の円から来たときは、その地区の代表点を使う
   f.addr.value = addr; f.pickedAddr.value = lat ? addr : ''; f.lat.value = lat ?? ''; f.lng.value = lng ?? '';
   $('#pickedNote').textContent = lat ? '地図で選んだ地点で査定します（住所を書き換えると、住所で検索し直します）' : '';
+  $('#apErr').textContent = ''; $('#apChoice').innerHTML = '';
   setKind(kind || 'house');
   if (jimoku) f.jimoku.value = jimoku;
   document.querySelector('[data-view=appraisal]').click();
@@ -280,12 +282,67 @@ function lpIndex(lat, lng, use, q) {
 }
 let apMap = null;
 
+// 住所検索（国土地理院）は、合う地名がないと似た別の地名や市町村の代表点を返す。
+// 入力と返ってきた地名を見比べ、確かに同じ場所と言えるときだけ使い、それ以外は候補から選んでもらう。
+const KANJI_N = s => /^\d+$/.test(s) ? s : String([...s].reduce((n, c) => c === '十' ? (n || 1) * 10 : n + '一二三四五六七八九'.indexOf(c) + 1, 0));
+const normAddr = s => s.normalize('NFKC').replace(/\s/g, '').replace(/^高知県/, '').replace(/^(吾川|高岡|安芸|土佐|長岡|幡多|香美)郡/, '')
+  .replace(/\(.*?\)/g, '').replace(/檮/g, '梼').replace(/ヶ/g, 'ケ').replace(/大字/g, '').replace(/大(埇|そね)/g, '大埆') // 南国市の大埇は、取引データと住所検索では「大埆」と表記されている
+  .replace(/[‐‑–—―−]/g, '-').replace(/(\d)ー(?=\d)/g, '$1-')
+  .replace(/([一二三四五六七八九十]+|\d+)丁目/g, (_, n) => KANJI_N(n) + '-')
+  .replace(/(\d)(番地の?|番|号)/g, '$1-').replace(/(\d)の(?=\d)/g, '$1-').replace(/-+/g, '-').replace(/-$/, '');
+const PLACES = new Map(); // 取引データにある地区（住所検索で見つからないときの候補に使う）
+for (const r of ROWS) { const city = normAddr(r.city), k = city + normAddr(r.dist); if (r.dist && !PLACES.has(k)) PLACES.set(k, { city, dist: normAddr(r.dist), lat: r.lat, lng: r.lng }); }
+const MUNIS = [...new Set([...PLACES.values()].map(x => x.city))];
+
+// 確かなら { p }、迷うなら { choices } を返す
 async function geocode(addr) {
-  const q = addr.startsWith('高知県') ? addr : '高知県' + addr;
-  const res = await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q=' + encodeURIComponent(q)).then(r => r.json());
-  const hit = res.find(f => f.properties.title.includes('高知県')) || null;
-  if (!hit) throw new Error('住所が見つかりませんでした。市町村名から入力してください（例：高知市桟橋通3丁目）。');
-  return { lng: hit.geometry.coordinates[0], lat: hit.geometry.coordinates[1], title: hit.properties.title };
+  const a = normAddr(addr);
+  if (/^(北海道|東京都|京都府|大阪府|.{2,3}県)/.test(a)) throw new Error('高知県内の住所だけ査定できます。');
+  const muni = MUNIS.find(m => a.startsWith(m));
+  const resp = await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q=' + encodeURIComponent('高知県' + a));
+  if (!resp.ok) throw new Error('住所検索につながりませんでした。少し待ってから、もう一度試してください。');
+  const hits = (await resp.json()).filter(f => f.properties.title.startsWith('高知県')).map(f => ({
+    lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], title: f.properties.title, t: normAddr(f.properties.title) })).filter(h => h.t);
+  const same = h => {
+    if (!a.startsWith(h.t)) return false;
+    const rest = a.slice(h.t.length);
+    if (!rest) return true;
+    if (MUNIS.includes(h.t)) return false;              // 市町村までしか分からなかった
+    if (/\d$/.test(h.t)) return !/^\d/.test(rest);      // 番地まで一致。残りは枝番・建物名
+    return /^[甲乙丙丁戊己]?(字.*|\d.*)?$/.test(rest); // 町名まで一致。残りは番地
+  };
+  const ok = hits.filter(same).sort((x, y) => y.t.length - x.t.length)[0];
+  if (ok) {
+    const rest = a.slice(ok.t.length), isMuni = MUNIS.includes(ok.t);
+    const note = isMuni ? `市町村名だけの入力なので、${ok.t}の代表点で計算しています。町名・番地まで入れるか、相場マップで場所をタップしてください。`
+      : rest && !/\d/.test(ok.t) ? `番地の位置までは特定できなかったため、「${ok.t}」の代表点で計算しています。相場マップで場所をタップすると、その位置で計算できます。` : '';
+    return { p: { lat: ok.lat, lng: ok.lng, title: ok.title, note } };
+  }
+  const choices = new Map(), add = (k, c) => { if (!choices.has(k) && choices.size < 16) choices.set(k, c); };
+  const point = (k, x) => ({ label: k, addr: k, p: { lat: x.lat, lng: x.lng, title: '高知県' + k, note: '' } });
+  hits.filter(h => !MUNIS.includes(h.t) && (!muni || h.t.startsWith(muni))).sort((x, y) => y.t.startsWith(a) - x.t.startsWith(a)).forEach(h => add(h.t, point(h.t, h)));
+  const stem = (muni ? a.slice(muni.length) : a).replace(/\d.*$/, '');
+  if (stem.length >= 2) for (const [k, x] of PLACES)
+    if (muni) { if (x.city === muni && (x.dist.includes(stem) || (x.dist.length >= 2 && stem.startsWith(x.dist)))) add(k, point(k, x)); }
+    else if (x.dist.startsWith(stem) || (x.dist.length >= 2 && stem.startsWith(x.dist))) add(x.city, { label: x.city + addr, addr: x.city + addr, p: null }); // 市町村名を補って検索し直す
+  const rep = muni && hits.find(h => h.t === muni);
+  if (rep) choices.set('rep', { label: `${muni}の代表点で計算する（目安）`, addr, p: { lat: rep.lat, lng: rep.lng, title: rep.title, note: `入力された住所「${addr}」の位置を特定できなかったため、${muni}の代表点で計算しています。実際の場所とは相場が違う可能性があります。相場マップで場所をタップすると、その位置で計算できます。` } });
+  if (!choices.size) throw new Error(muni ? `「${addr}」が見つかりませんでした。町名の表記を確かめるか、相場マップで場所をタップしてください。`
+    : '住所が見つかりませんでした。市町村名から入力してください（例：高知市桟橋通3丁目）。');
+  return { choices: [...choices.values()] };
+}
+let chosen = null; // 候補から選んだ場所
+function askPlace(addr, choices) {
+  const box = $('#apChoice');
+  box.innerHTML = `<b>「${esc(addr)}」の場所を1つに決められませんでした。</b><div>近い場所を選ぶと査定します。どれも違うときは、住所を直すか、相場マップで場所をタップしてください。</div>
+    <div class="choiceBtns">${choices.map((c, i) => `<button type="button" class="btn ghost" data-i="${i}">${esc(c.label)}</button>`).join('')}</div>`;
+  box.querySelectorAll('button').forEach(b => b.onclick = () => {
+    const c = choices[b.dataset.i], f = $('#apForm');
+    f.addr.value = c.addr; f.lat.value = ''; f.lng.value = ''; f.pickedAddr.value = ''; $('#pickedNote').textContent = '';
+    chosen = c.p ? { addr: c.addr.trim(), p: c.p } : null;
+    f.requestSubmit();
+  });
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 function findComps(pool, p, minN) {
@@ -738,7 +795,7 @@ $('#apForm').addEventListener('submit', async e => {
       corner: f.corner.checked, noRebuild: f.noRebuild.checked,
       floor: num(f.floor.value), built: num(f.built.value), st: f.st.value, reform: f.reform.checked,
     };
-  $('#apErr').textContent = '';
+  $('#apErr').textContent = ''; $('#apChoice').innerHTML = '';
   if (kind === 'mansion' && !(input.area > 0 && input.built > 0)) { $('#apErr').textContent = '専有面積と建築年を入れてください。'; return; }
   if (kind === 'farm' && !(input.area > 0)) { $('#apErr').textContent = '面積を入れてください。'; return; }
   if (kind === 'house' && !(input.land > 0)) { $('#apErr').textContent = '土地面積を入れてください。'; return; }
@@ -746,9 +803,19 @@ $('#apForm').addEventListener('submit', async e => {
   $('#apResult').innerHTML = '<div class="empty">計算中…</div>';
   try {
     const picked = f.lat.value && f.pickedAddr.value === input.addr;
-    const p = picked ? { lat: Number(f.lat.value), lng: Number(f.lng.value), title: '高知県' + input.addr } : await geocode(input.addr);
+    let p = picked ? { lat: Number(f.lat.value), lng: Number(f.lng.value), title: '高知県' + input.addr } : chosen?.addr === input.addr ? chosen.p : null;
+    if (!p) {
+      const g = await geocode(input.addr);
+      if (g.choices) {
+        $('#apResult').innerHTML = '<div class="empty">場所が決まっていないため、まだ査定していません。<br>候補から場所を選んでください。</div>';
+        askPlace(input.addr, g.choices);
+        return;
+      }
+      p = g.p;
+    }
     input.hz = await hazardAt(p.lat, p.lng).catch(() => null);
     const res = kind === 'farm' ? appraiseFarm(input, p) : kind === 'mansion' ? appraiseMansion(input, p) : Object.assign(appraise(input, p), { kind: input.floor > 0 ? 'house' : 'land' });
+    if (p.note) res.warns.unshift(esc(p.note));
     showResult(applyCorrection(res), p, input);
     if (window.innerWidth <= 860) $('#apResult').scrollIntoView({ behavior: 'smooth' });
   } catch (err) {
@@ -758,7 +825,7 @@ $('#apForm').addEventListener('submit', async e => {
 });
 $('#sample').onclick = () => {
   const f = $('#apForm');
-  f.lat.value = ''; f.pickedAddr.value = ''; $('#pickedNote').textContent = '';
+  f.lat.value = ''; f.pickedAddr.value = ''; $('#pickedNote').textContent = ''; $('#apChoice').innerHTML = '';
   if (f.dataset.kind === 'farm') { f.addr.value = '仁淀川町森'; f.jimoku.value = 'A'; f.fArea.value = 1; f.fUnit.value = 'tan'; showFarmConv(); }
   else if (f.dataset.kind === 'mansion') { f.addr.value = '高知市本町'; f.mArea.value = 75; f.mBuilt.value = 2008; f.madori.value = '3LDK'; }
   else { f.addr.value = '高知市朝倉丙'; f.land.value = 165; f.landUnit.value = 'm2'; f.road.value = 4; f.floor.value = 105; f.built.value = 2008; f.st.value = 'W'; showLandConv(); }
