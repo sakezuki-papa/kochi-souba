@@ -44,7 +44,8 @@ const isRural = t => t === 'A';
 const yenM2 = v => Number.isFinite(v) ? (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(v >= 10 ? 0 : 1)) + '円/㎡' : '—';
 const fmtMetric = (t, v) => t === 'H' ? man(v) : isRural(t) ? yenM2(v) : manT(v);
 const METRIC_NAME = { L: '土地の坪単価', H: '戸建の取引価格', M: 'マンションの坪単価', A: '農地の㎡単価' };
-// 農地は「10a（1反＝1,000㎡）あたり」でも示す（現場でよく使う単位）
+// 農地は「10a（1,000㎡）あたり」でも示す（現場でよく使う単位）。面積の「反」は1反＝300坪（約991.7㎡）にそろえる
+const TAN = TSUBO * 300;
 const perTan = v => Number.isFinite(v) ? (v * 1000 / 1e4).toFixed(v * 1000 >= 1e5 ? 0 : 1) + '万円/10a' : '—';
 
 $('#srcNote').innerHTML = `出典：${esc(D.source)}<br>データ作成日 ${esc(D.built_at)}・地区の位置は代表点`;
@@ -615,13 +616,17 @@ function appraiseFarm(input, p) {
   why.push(`所在地から半径${R}km以内の${name}の取引 <b>${comps.length}件</b>（2021年〜、極端な値${before - comps.length}件を除外）を使用。㎡単価の中央値は <b>${yenM2(med)}</b>（${perTan(med)}）、中間の50%は ${yenM2(q1)}〜${yenM2(q3)}。`);
   why.push(`${nSame ? `同じ大字の事例（${nSame}件）を特に重視し、` : ''}距離が近い・取引が新しい・面積が近い事例ほど重く扱い、㎡単価を <b>${yenM2(unit)}</b>（${perTan(unit)}）とした。${name}は面積が小さいほど㎡単価が高くなる傾向があるため、面積の近さを重視している。`);
   let final = unit * input.area;
-  why.push(`査定額 = ${yenM2(unit)} × ${input.area.toLocaleString()}㎡（${(input.area / 1000).toFixed(2)}反）= <b>${man(final)}</b>。`);
+  why.push(`査定額 = ${yenM2(unit)} × ${input.area.toLocaleString()}㎡（${(input.area / TAN).toFixed(2)}反）= <b>${man(final)}</b>。`);
   if (comps.length < 6 || R >= 10) warns.push(`近くの${name}の取引が少ないため、半径${R}kmまで広げています。精度は低めです。`);
   warns.push('農地の売買には農業委員会の許可が必要です（耕作目的は農地法3条、転用目的は5条）。耕作目的では買い手が農業者に限られます。農業振興地域の農用地区域内は、原則として転用できません。');
   warns.push('5,000㎡以上の取引は面積が公表されないため、事例から外しています。広い土地ほど、事例より㎡単価が安くなる可能性があります。');
   const r1 = v => Math.max(1e4, Math.round(v / 1e4) * 1e4);
   final = r1(final);
-  const lowR = Math.min(0.9, Math.max(0.6, q1 / med)), highR = Math.max(1.1, Math.min(1.6, q3 / med));
+  // 想定レンジ：2022年以降の取引での検証（scripts/backtest.js）で、実際の価格の中間50%が入った幅に合わせる
+  const inKochi = p.title.startsWith('高知県高知市'); // 高知市の農地は、宅地に近い値段の取引が混ざるためか特にばらつく（理由は推測）
+  const [lowR, highR] = comps.length < 6 || R >= 10 ? [0.35, 1.85] : inKochi ? [0.5, 2] : input.area < 500 ? [0.6, 1.9] : input.area < 1500 ? [0.55, 1.4] : [0.5, 1.25];
+  why.push('想定レンジは、過去の取引で検証した誤差の幅（実際の価格の約半分がこの範囲に入る幅）に合わせています。');
+  warns.unshift(`農地は同じ地区でも価格のばらつきがとても大きく、この試算は大まかな目安です（過去取引での検証：誤差の中央値 ${inKochi ? '高知市の農地で約100%' : '約65%'}。土地は高知市で約27%）。`);
   return { kind: 'farm', final, low: r1(final * lowR), high: r1(final * highR), unit, why, warns,
     fComps: comps.sort((a, b) => b.w - a.w), hz: input.hz, landComps: [], houseComps: [] };
 }
@@ -721,7 +726,7 @@ function printReport(customer) {
   const isM = res.kind === 'mansion', isF = res.kind === 'farm';
   const strip = s => String(s).replace(/<[^>]+>/g, '');
   const rows = isF
-    ? [['種別', '農地'], ['面積', `${input.area.toLocaleString()}㎡（${(input.area / TSUBO).toFixed(0)}坪・${(input.area / 1000).toFixed(2)}反）`], ['㎡単価', `${yenM2(res.unit)}（${perTan(res.unit)}）`]]
+    ? [['種別', '農地'], ['面積', `${input.area.toLocaleString()}㎡（${(input.area / TSUBO).toFixed(0)}坪・${(input.area / TAN).toFixed(2)}反）`], ['㎡単価', `${yenM2(res.unit)}（${perTan(res.unit)}）`]]
     : isM
     ? [['種別', 'マンション'], ['専有面積', `${input.area}㎡（${(input.area / TSUBO).toFixed(1)}坪）`], ['建築年', `${input.built}年（築${Math.floor(LATEST_Q) - input.built}年）`], ['間取り', input.madori || '—']]
     : [['種別', res.hasBld ? '土地・建物' : '土地'], ['土地面積', `${input.land}㎡（${(input.land / TSUBO).toFixed(1)}坪）`],
@@ -770,7 +775,7 @@ function showLandConv() {
 }
 function farmM2(f) {
   const v = f.fArea.value === '' ? NaN : Number(f.fArea.value);
-  return Math.round(v * ({ m2: 1, tsubo: TSUBO, tan: 991.7 })[f.fUnit.value] * 100) / 100; // 1反＝300坪≒991.7㎡
+  return Math.round(v * ({ m2: 1, tsubo: TSUBO, tan: TAN })[f.fUnit.value] * 100) / 100; // 1反＝300坪≒991.7㎡
 }
 function showFarmConv() {
   const f = $('#apForm'), m2 = farmM2(f);
