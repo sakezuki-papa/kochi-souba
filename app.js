@@ -364,6 +364,7 @@ function appraise(input, p) {
   // 郡部（町村）は1件ごとの価格のばらつきが大きい。過去取引で検証した誤差（中央値）は高知市約26%に対し郡部約38%
   const nearest = comps.reduce((a, b) => (a.d <= b.d ? a : b));
   const rural = /郡/.test(nearest.r.city), sparse = comps.length < 5 || R >= 6;
+  const otherCity = !rural && nearest.r.city !== '高知市'; // 高知市以外の市（南国・香南・香美・四万十など）
   if (lpInfo && (lpInfo.ratio < 0.5 || lpInfo.ratio > 2)) warns.push(`周辺の取引価格が公示・調査の価格の${lpInfo.ratio.toFixed(2)}倍と大きくかけ離れています。売れにくい地域で実際に安く取引されている可能性と、古家付き・特殊な事情の取引が混ざっている可能性があります。取引事例の一覧を確認し、現地の相場感で判断してください。`);
 
   // 路線価・固定資産税評価額：その道路・その土地の公的評価。公示価格に対して路線価は約80%、固定資産税評価は約70%の水準で決められている
@@ -463,8 +464,23 @@ function appraise(input, p) {
   let lowR = Math.min(0.95, Math.max(0.8, q1 / plain)), highR = Math.max(1.05, Math.min(1.2, q3 / plain));
   if (rural && !(hasRosen || hasKotei)) { lowR = sparse ? 0.4 : 0.6; highR = sparse ? 1.35 : 1.3; }
   else if (rural) { lowR = Math.min(lowR, 0.75); highR = Math.max(highR, 1.25); }
+  // 高知市以外の市：2022年以降の取引での検証（scripts/backtest.js）で、実際の価格の中間50%が入った幅に合わせる
+  let cityWide = false;
+  if (otherCity) {
+    const age = hasBld ? LATEST_Q - input.built : null;
+    const r = !hasBld ? (hasRosen || hasKotei ? [0.75, 1.25] : sparse ? [0.3, 1.25] : [0.6, 1.25])
+      : age < 20 ? null // 築20年未満は従来の幅で足りている
+      : sparse ? [0.5, 1.7] : age < 40 ? [0.65, 1.25] : [0.55, 1.4];
+    if (r) { lowR = Math.min(lowR, r[0]); highR = Math.max(highR, r[1]); cityWide = true; }
+  }
   if (mix) why.push(mix);
   if (rural) why.push(`郡部のため、想定レンジは過去の取引で検証した誤差の幅（実際の価格の半分がこの範囲に入る幅）に合わせて広めにしています。`);
+  if (cityWide) {
+    why.push(!hasBld && (hasRosen || hasKotei)
+      ? '高知市以外の市は取引ごとの価格のばらつきが大きいため、想定レンジを広めにしています（路線価・固定資産税評価額を使った場合の幅は検証データがなく、目安です）。'
+      : '高知市以外の市のため、想定レンジは過去の取引で検証した誤差の幅（実際の価格の半分がこの範囲に入る幅）に合わせて広めにしています。');
+    warns.push(`高知市以外の市は取引ごとの価格のばらつきが大きく、この試算の誤差は高知市より大きくなります（過去取引での検証：誤差の中央値 ${hasBld ? '戸建 約31%、高知市は約20%' : '土地 約42%、高知市は約27%'}）。`);
+  }
   if (input.noRebuild) warns.push('再建築不可は買い手が限られ、金融機関の融資もつきにくいため、価格の振れが大きくなります。');
   if (!input.hz) warns.push('ハザード情報を取得できなかったため、ハザードは反映していません。');
   else if (input.hz.s === 2) warns.push('土砂災害特別警戒区域内です。建築に構造の制限がかかり、売りにくくなる可能性があります。重要事項説明の対象です。');
